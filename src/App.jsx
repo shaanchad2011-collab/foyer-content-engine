@@ -1,4 +1,4 @@
-mport { useState } from "react";
+import { useState } from "react";
 const FONT_LINK = "https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,500;12..96,600;12..96,700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap";
 const C = { bg: "#0D0F12", card: "#161A1F", border: "#252A31", accent: "#00E5A0", muted: "#6B7280", text: "#F0F2F5", textDim: "#9CA3AF", rust: "#FF6B4A", gold: "#F5C842", purple: "#A78BFA" };
 const KEYWORDS = ["SaaS organic growth","revenue attribution software","organic marketing analytics","SaaS founder journey","software organic traffic","marketing attribution tool","SaaS SEO strategy","inbound marketing software"];
