@@ -54,6 +54,7 @@ header .sp{flex:1}
 @keyframes pulse{50%{box-shadow:0 0 0 12px color-mix(in srgb,var(--bad) 20%,transparent)}}
 @media(prefers-reduced-motion:reduce){#mic.on{animation:none}.w{transition:none}}
 #next{font-size:15px}#next b{font-family:"Amiri Quran",serif;font-size:24px;font-weight:400}
+#live{font-size:13px;font-weight:600;color:var(--mute)}#live[data-st=on]{color:var(--ok)}#live[data-st=on]::before{content:'● '}
 #heard{font-size:14px;color:var(--mute);direction:rtl;text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #stop{position:fixed;inset:0;background:rgba(10,8,5,.55);display:none;align-items:center;justify-content:center;padding:16px;z-index:9}
 #stop .card{background:var(--paper);border-radius:20px;max-width:520px;width:100%;padding:24px;border-top:8px solid var(--bad);max-height:90vh;overflow:auto}
@@ -112,7 +113,7 @@ summary{cursor:pointer;font-weight:600;min-height:32px}
 </div>
 <div id="dock"><div class="in">
   <button id="mic" aria-label="Start listening">START</button>
-  <div><div id="next">Press start and begin reciting.</div><div id="heard"></div></div>
+  <div><div id="live" aria-live="polite"></div><div id="next">Press start and begin reciting.</div><div id="heard"></div></div>
 </div></div>
 <div id="stop" role="dialog" aria-modal="true" aria-labelledby="stoph"><div class="card">
   <h2 id="stoph">Stop.</h2>
@@ -308,21 +309,26 @@ function longestHold(t0,t1){ // longest steady voiced run in ms, allowing 60ms g
 /* ---------- Speech recognition ---------- */
 // The recogniser is started once and kept running, also during corrections: restarting it without a tap fails on iPad.
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
-let rec=null,recActive=false,listening=false,correcting=false,muted=false,consumed=0,lastToks=0,repeatBase=0,lastAccept=0,repeatStart=0;
+let lastHeard=0,recStarted=0,rec=null,recActive=false,listening=false,correcting=false,muted=false,consumed=0,lastToks=0,repeatBase=0,lastAccept=0,repeatStart=0;
 function resetTranscript(){consumed=lastToks}
 function startRec(){
   if(!SR){$('next').textContent='Listening is not available in this browser.';return}
   if(recActive)return;
   const r=new SR();rec=r;r.lang='ar-SA';r.continuous=true;r.interimResults=true;r.maxAlternatives=1;
-  r.onstart=()=>{recActive=true};
+  r.onstart=()=>{recActive=true;recStarted=performance.now();setLive('on')};
   r.onresult=e=>{if(r===rec)onResult(e)};
   r.onerror=e=>{if(e.error==='not-allowed'||e.error==='service-not-allowed'){stopListening();$('next').textContent='Microphone access was blocked. Allow it for this site and press start.'}};
-  r.onend=()=>{if(r!==rec)return;recActive=false;consumed=0;lastToks=0;repeatBase=0;if(listening)setTimeout(()=>{if(listening&&!recActive)startRec()},150)};
-  try{r.start();recActive=true}catch(e){recActive=false}
+  r.onend=()=>{if(r!==rec)return;recActive=false;setLive('off');consumed=0;lastToks=0;repeatBase=0;if(listening)setTimeout(()=>{if(listening&&!recActive)startRec()},150)};
+  try{r.start();recActive=true;recStarted=performance.now()}catch(e){recActive=false;setLive('off')}
 }
 // safety net: if the recogniser ever stops on its own, start it again
-setInterval(()=>{if(listening&&!recActive)startRec()},1500);
-function stopListening(){listening=false;$('mic').classList.remove('on');$('mic').textContent='START';const r=rec;rec=null;recActive=false;try{r&&r.abort()}catch(e){}}
+function restartRec(){const r=rec;if(!r)return startRec();try{r.abort()}catch(e){recActive=false;startRec()}}
+setInterval(()=>{if(!listening)return;if(!recActive)return startRec();
+  const now=performance.now();
+  // the iPad sometimes stops delivering words without saying so (often after a sound plays): restart it if it has gone quiet
+  if(!muted&&now-Math.max(lastHeard,recStarted)>6000)restartRec()},1000);
+function setLive(st){const el=$('live');if(!el)return;el.dataset.st=listening?st:'off';el.textContent=!listening?'':st==='on'?'Listening':'Starting the microphone…'}
+function stopListening(){listening=false;setLive('off');$('mic').classList.remove('on');$('mic').textContent='START';const r=rec;rec=null;recActive=false;try{r&&r.abort()}catch(e){}}
 $('mic').onclick=async()=>{
   if(listening){stopListening();return}
   listening=true;$('mic').classList.add('on');$('mic').textContent='STOP';
@@ -330,6 +336,7 @@ $('mic').onclick=async()=>{
   lastAccept=performance.now();startRec();
 };
 function onResult(ev){
+  lastHeard=performance.now();
   let full='',isFinal=true;
   for(let r=0;r<ev.results.length;r++){full+=' '+ev.results[r][0].transcript;if(r===ev.results.length-1)isFinal=ev.results[r].isFinal}
   const toks=norm(full).split(' ').filter(Boolean);lastToks=toks.length;
@@ -350,6 +357,10 @@ function onResult(ev){
     // before the first word is matched, ignore anything said first (for example the isti'adhah)
     if(!words.some(x=>x.state==='done')){consumed=i+1;continue}
     if(t.length<2){consumed=i+1;continue}
+    // the speech engine often drops short words such as ما or لا: if the next word or two were short, assume you said them
+    {let j=idx,ok=true;for(let k=1;k<=2&&ok;k++){if(skel(words[j].plain).length>3){ok=false;break}j++;
+      if(words[j]&&Math.max(sim(t,words[j].plain),sim(t,words[j].plainU))>=0.8){while(idx<j){words[idx].state='done';idx++}accept(i+1);ok=false;j=-1}}
+     if(j===-1)continue}
     // skipped a word?
     if(words[idx+1]&&sim(t,words[idx+1].plain)>=0.8)return mistake({type:'skip',said:t});
     return mistake({type:'word',said:t,score:s});
@@ -392,13 +403,13 @@ async function mistake(m){
   $('stopword').innerHTML=w.html;
   $('stoprules').innerHTML=rulesFor.map(r=>{const R=RULES[r];return `<div class="rule" style="border-color:${R.c}"><b>${esc(R.n)} · ${esc(R.ar)}</b>${esc(R.how)}</div>`}).join('');
   $('stopheard').textContent='';$('stopask').textContent='Listen to the correct reading…';$('stop').style.display='flex';
-  await say('Stop. Listen, then say it.');
+  if(!IOS)await say('Stop. Listen, then say it.');
   await playWord();
   beginRepeat();
 }
 function beginRepeat(){
   // wait a moment so the reciter's voice is not taken as yours, then listen automatically
-  setTimeout(()=>{if(!correcting)return;repeatBase=lastToks;repeatStart=performance.now();muted=false;
+  setTimeout(()=>{if(!correcting)return;if(IOS)restartRec();repeatBase=lastToks;repeatStart=performance.now();muted=false;
     $('stopask').textContent='Listening… say the word now. You will not move on until it is right.';if(listening&&!recActive)startRec()},600);
 }
 let replaying=false;
