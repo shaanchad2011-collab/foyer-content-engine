@@ -1,0 +1,423 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tajweed tutor</title>
+<meta name="description" content="Photograph a Quran page, recite it aloud, and get stopped and corrected on every wrong word and tajweed rule.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Amiri+Quran&family=Figtree:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: calm, respectful teacher; few hues, lots of air.
+   IDEA: an open mushaf page with a teacher's finger following each word.
+   PICTURE: the page itself, words lighting yellow -> green, red where you slipped.
+   COLOUR+TYPE: paper ivory, ink, gold frame; Amiri Quran for the text, Figtree for UI.
+   LAYOUT: one column: page on top, controls docked below, stop card as an overlay. */
+:root{color-scheme:light dark;--bg:light-dark(#f4efe3,#14130f);--paper:light-dark(#fffdf7,#1e1c17);--ink:light-dark(#1d1b16,#efe9da);--mute:light-dark(#6d6658,#a39c8b);--gold:light-dark(#a8791c,#d8a84a);--line:light-dark(#e3dac4,#3a352a);--cur:#ffd93b;--ok:#2e9d55;--bad:#d32f2f}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Figtree,system-ui,sans-serif;overflow-x:clip}
+button,select,input{font:inherit}
+button{min-height:44px;border-radius:12px;border:1px solid var(--line);background:var(--paper);color:var(--ink);padding:0 16px;cursor:pointer}
+button.pri{background:var(--gold);border-color:var(--gold);color:#fff;font-weight:600}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+input,select{min-height:44px;border-radius:12px;border:1px solid var(--line);background:var(--paper);color:var(--ink);padding:0 12px;font-size:16px}
+header{padding:18px max(4vw,16px) 6px;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+h1{font-size:24px;line-height:1.1;margin:0;font-weight:800}
+header .sp{flex:1}
+.wrap{max-width:900px;margin:0 auto;padding:0 max(3vw,12px) 200px}
+#start{background:var(--paper);border:1px solid var(--line);border-radius:18px;padding:22px;margin-top:10px}
+#start h2{font-size:22px;margin:0 0 6px}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:12px 0}
+.note{color:var(--mute);font-size:14px}
+#ocrbar{height:6px;background:var(--line);border-radius:3px;overflow:hidden;display:none}#ocrbar i{display:block;height:100%;width:0;background:var(--gold);transition:width .2s}
+.page{background:var(--paper);border:2px solid var(--gold);outline:6px double var(--line);outline-offset:4px;border-radius:6px;margin:18px 0;padding:clamp(16px,4vw,40px);direction:rtl;text-align:justify;text-align-last:center}
+.pghead{direction:ltr;display:flex;justify-content:space-between;color:var(--mute);font-size:14px;margin-bottom:10px}
+.ayat{font-family:"Amiri Quran",serif;font-size:clamp(24px,4.4vw,34px);line-height:2.3}
+.w{border-radius:8px;padding:0 3px;cursor:pointer;transition:background .25s,box-shadow .25s}
+.w.done{background:color-mix(in srgb,var(--ok) 22%,transparent)}
+.w.cur{background:var(--cur);color:#1d1b16;box-shadow:0 0 0 3px color-mix(in srgb,var(--cur) 60%,transparent)}
+.w.cur .tj{color:inherit}
+.w.bad{background:color-mix(in srgb,var(--bad) 28%,transparent);box-shadow:inset 0 -3px 0 var(--bad)}
+.w.cur.bad{background:#ff8a80}
+.end{font-family:"Amiri Quran",serif;color:var(--gold);margin:0 4px}
+.tj-ham_wasl,.tj-laam_shamsiyah,.tj-slnt,.tj-custom-alef-maksora{color:#9a9a9a}
+.tj-madda_normal{color:#537fff}.tj-madda_permissible{color:#4050ff}.tj-madda_obligatory{color:#1b2bd6}.tj-madda_necessary{color:#000ebc}
+.tj-qalaqah{color:#dd0008}.tj-ikhafa{color:#9400a8}.tj-ikhafa_shafawi{color:#d500b7}.tj-iqlab{color:#1fa6e0}
+.tj-idgham_shafawi{color:#58b800}.tj-idgham_ghunnah{color:#169777}.tj-idgham_wo_ghunnah{color:#169200}
+.tj-idgham_mutajanisayn,.tj-idgham_mutaqaribayn{color:#8f8f8f}.tj-ghunnah{color:#ff7e1e}
+:root[data-theme=dark] .tj-madda_necessary,:root[data-theme=dark] .tj-madda_obligatory{color:#7d8bff}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]) .tj-madda_necessary,:root:not([data-theme=light]) .tj-madda_obligatory{color:#7d8bff}}
+#dock{position:fixed;inset:auto 0 0 0;background:color-mix(in srgb,var(--paper) 94%,transparent);backdrop-filter:blur(8px);border-top:1px solid var(--line);padding:12px max(3vw,12px) max(12px,env(safe-area-inset-bottom));display:none}
+#dock .in{max-width:900px;margin:0 auto;display:grid;grid-template-columns:auto minmax(0,1fr);gap:14px;align-items:center}
+#mic{width:72px;height:72px;border-radius:50%;background:var(--gold);color:#fff;border:0;font-weight:800;font-size:14px}
+#mic.on{background:var(--bad);animation:pulse 1.6s infinite}
+@keyframes pulse{50%{box-shadow:0 0 0 12px color-mix(in srgb,var(--bad) 20%,transparent)}}
+@media(prefers-reduced-motion:reduce){#mic.on{animation:none}.w{transition:none}}
+#next{font-size:15px}#next b{font-family:"Amiri Quran",serif;font-size:24px;font-weight:400}
+#heard{font-size:14px;color:var(--mute);direction:rtl;text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#stop{position:fixed;inset:0;background:rgba(10,8,5,.55);display:none;align-items:center;justify-content:center;padding:16px;z-index:9}
+#stop .card{background:var(--paper);border-radius:20px;max-width:520px;width:100%;padding:24px;border-top:8px solid var(--bad);max-height:90vh;overflow:auto}
+#stop h2{color:var(--bad);font-size:36px;margin:0;line-height:1.05}
+#stop .word{font-family:"Amiri Quran",serif;font-size:46px;text-align:center;direction:rtl;margin:10px 0;line-height:2}
+#stop .said{font-family:"Amiri Quran",serif;font-size:22px}
+#stop .st{font-weight:600;margin-top:12px}
+.rules{margin:16px 0}
+.rule{border-inline-start:5px solid;padding:6px 12px;margin:8px 0;background:color-mix(in srgb,var(--line) 35%,transparent);border-radius:0 10px 10px 0}
+.rule b{display:block}
+details{background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:10px 16px;margin:12px 0}
+summary{cursor:pointer;font-weight:600;min-height:32px}
+.legend{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:4px 16px;font-size:14px}
+.legend span{display:inline-block;width:12px;height:12px;border-radius:3px;margin-inline-end:6px;vertical-align:middle}
+#log li{margin:4px 0}#log .ar{font-family:"Amiri Quran",serif;font-size:20px}
+.set label{display:flex;gap:10px;align-items:center;margin:8px 0;flex-wrap:wrap}
+#err{color:var(--bad);font-weight:600}
+@media(max-width:600px){#mic{width:60px;height:60px}h1{font-size:20px}}
+</style>
+</head>
+<body>
+<header><h1>Tajweed tutor</h1><span class="sp"></span><button id="newpage" hidden>New page</button></header>
+<div class="wrap">
+  <section id="start">
+    <h2>Which page are you reading?</h2>
+    <p class="note">Take a photo of the mushaf page. The app reads it, finds the page, and loads it with every tajweed rule marked.</p>
+    <div class="row">
+      <label class="pri" style="display:inline-flex;align-items:center;min-height:44px;padding:0 16px;border-radius:12px;background:var(--gold);color:#fff;font-weight:600;cursor:pointer">Take or choose a photo<input id="photo" type="file" accept="image/*" capture="environment" hidden></label>
+    </div>
+    <div id="ocrbar"><i></i></div>
+    <p id="ocrmsg" class="note"></p>
+    <p class="note">Or open it directly:</p>
+    <div class="row">
+      <input id="pgnum" type="number" min="1" max="604" placeholder="Page 1 to 604" style="width:150px">
+      <button id="gopage">Open page</button>
+    </div>
+    <div class="row">
+      <input id="vkey" placeholder="Surah:ayah, e.g. 2:255" style="width:180px">
+      <button id="gokey">Open verse</button>
+    </div>
+    <p id="err"></p>
+  </section>
+  <div id="reader" hidden>
+    <p class="note">Tap any word to start from there. Words turn <b style="background:var(--cur);color:#1d1b16;padding:0 4px;border-radius:4px">yellow</b> while it waits for you, <b style="color:var(--ok)">green</b> when you read them right, and <b style="color:var(--bad)">red</b> where you made a mistake.</p>
+    <div id="pages"></div>
+    <details id="logbox"><summary>Mistakes this session (<span id="logn">0</span>)</summary><ol id="log"></ol></details>
+    <details><summary>Tajweed colour key</summary><div class="legend" id="legend"></div></details>
+    <details class="set"><summary>Settings</summary>
+      <label>Tajweed listening
+        <select id="strict"><option value="strict">Strict: stop me on madd and ghunnah length</option><option value="gentle">Gentle: only warn on madd and ghunnah</option><option value="off">Off: check words only</option></select></label>
+      <label>One count (harakah) lasts <input id="count" type="range" min="200" max="600" step="20" value="340"> <span id="countv">340</span> ms</label>
+      <label>Reciter for corrections <select id="reciter"><option value="wbw">Word by word (Mishary Alafasy)</option></select></label>
+      <p class="note">What the app can hear: wrong, skipped or changed words, and how long you hold madd and ghunnah sounds. What it cannot hear yet: the quality of a sound, such as whether the noon is truly hidden in ikhfa, the bounce of qalqalah, or heavy and light letters. For those it shows you the rule on each word before you read it. Works in Chrome, Edge and Safari. On iPad and iPhone the madd and ghunnah length checks may not work, because the browser can't measure sound while it listens for words.</p>
+    </details>
+  </div>
+</div>
+<div id="dock"><div class="in">
+  <button id="mic" aria-label="Start listening">START</button>
+  <div><div id="next">Press start and begin reciting.</div><div id="heard"></div></div>
+</div></div>
+<div id="stop" role="dialog" aria-modal="true" aria-labelledby="stoph"><div class="card">
+  <h2 id="stoph">Stop.</h2>
+  <p id="stopwhy" class="st"></p>
+  <div class="word" id="stopword"></div>
+  <div class="rules" id="stoprules"></div>
+  <p class="st" id="stopask">Listen, then say it correctly. You will not move on until you do.</p>
+  <div class="row"><button class="pri" id="replay">Play the correct reading again</button><button id="skip">Skip this word</button></div>
+  <p id="stopheard" class="note"></p>
+</div></div>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
+<script>
+{
+const API='https://api.quran.com/api/v4';
+const AUDIO='https://audio.qurancdn.com/';
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+/* ---------- Tajweed rules ---------- */
+// check: 'len' = madd, measured hold in counts; 'hold' = ghunnah, measured hold; 'coach' = shown, not measurable
+const RULES={
+ madda_normal:{n:'Natural madd (Madd tabee‘i)',ar:'مد طبيعي',c:'#537fff',how:'Stretch the vowel exactly 2 counts. Not shorter, not longer.',check:'coach'},
+ madda_permissible:{n:'Permissible madd (Madd jaa’iz: munfasil or ‘aarid)',ar:'مد جائز',c:'#4050ff',how:'Stretch 4 to 5 counts when the madd letter ends a word and hamzah starts the next (munfasil). If you stop on the word, you may stretch 2, 4 or 6 counts (‘aarid).',check:'len',min:1.6},
+ madda_obligatory:{n:'Obligatory madd (Madd waajib muttasil)',ar:'مد واجب متصل',c:'#1b2bd6',how:'The madd letter is followed by hamzah in the same word. Stretch it 4 to 5 counts, never 2.',check:'len',min:3},
+ madda_necessary:{n:'Necessary madd (Madd laazim)',ar:'مد لازم',c:'#000ebc',how:'The madd letter is followed by a sukoon or shaddah. Stretch it a full 6 counts.',check:'len',min:4.5},
+ ghunnah:{n:'Ghunnah (noon or meem with shaddah)',ar:'غنة',c:'#ff7e1e',how:'Hold the nasal sound through your nose for 2 counts.',check:'hold',min:1.3},
+ ikhafa:{n:'Ikhfa (hiding)',ar:'إخفاء',c:'#9400a8',how:'Noon sakinah or tanween before one of the 15 ikhfa letters. Do not pronounce the noon clearly: hide it, keep the tongue ready for the next letter, and hold a nasal sound for 2 counts.',check:'hold',min:1.3},
+ ikhafa_shafawi:{n:'Ikhfa shafawi (lip hiding)',ar:'إخفاء شفوي',c:'#d500b7',how:'Meem sakinah before ب. Close the lips lightly and hold a nasal sound for 2 counts.',check:'hold',min:1.3},
+ iqlab:{n:'Iqlab (turning)',ar:'إقلاب',c:'#1fa6e0',how:'Noon sakinah or tanween before ب turns into a hidden meem, with a nasal sound held for 2 counts.',check:'hold',min:1.3},
+ idgham_ghunnah:{n:'Idgham with ghunnah',ar:'إدغام بغنة',c:'#169777',how:'Noon sakinah or tanween before ي ن م و. Merge the noon into the next letter with a nasal sound for 2 counts.',check:'hold',min:1.3},
+ idgham_shafawi:{n:'Idgham shafawi (meem into meem)',ar:'إدغام شفوي',c:'#58b800',how:'Meem sakinah followed by meem. Merge them into one meem with shaddah and hold the ghunnah 2 counts.',check:'hold',min:1.3},
+ idgham_wo_ghunnah:{n:'Idgham without ghunnah',ar:'إدغام بلا غنة',c:'#169200',how:'Noon sakinah or tanween before ل or ر. Merge completely into the next letter with no nasal sound.',check:'coach'},
+ idgham_mutajanisayn:{n:'Idgham mutajanisayn',ar:'إدغام متجانسين',c:'#8f8f8f',how:'Two letters from the same point of articulation (like ت into ط). Do not pronounce the first one; merge it into the second.',check:'coach'},
+ idgham_mutaqaribayn:{n:'Idgham mutaqaribayn',ar:'إدغام متقاربين',c:'#8f8f8f',how:'Two close letters (like ل into ر, or ق into ك). Merge the first into the second.',check:'coach'},
+ qalaqah:{n:'Qalqalah (echo)',ar:'قلقلة',c:'#dd0008',how:'ق ط ب ج د with sukoon. Give the letter a small bounce or echo, without adding a vowel.',check:'coach'},
+ ham_wasl:{n:'Hamzat al-wasl',ar:'همزة وصل',c:'#9a9a9a',how:'Silent when you join from the previous word. Pronounce it only when you start reading from this word.',check:'coach'},
+ laam_shamsiyah:{n:'Lam shamsiyyah (sun letter)',ar:'لام شمسية',c:'#9a9a9a',how:'Do not pronounce the lam. Go straight to the next letter, which carries a shaddah.',check:'coach'},
+ slnt:{n:'Silent letter',ar:'حرف لا يُنطق',c:'#9a9a9a',how:'This letter is written but not pronounced.',check:'coach'}
+};
+$('legend').innerHTML=Object.values(RULES).map(r=>`<div><span style="background:${r.c}"></span>${esc(r.n)}</div>`).join('');
+
+/* ---------- Arabic text helpers ---------- */
+const LETTER={'ا':'alif','ب':'baa','ت':'taa','ث':'thaa','ج':'jeem','ح':'haa (ح)','خ':'khaa','د':'daal','ذ':'dhaal','ر':'raa','ز':'zay','س':'seen','ش':'sheen','ص':'saad','ض':'daad','ط':'taa (ط)','ظ':'dhaa (ظ)','ع':'‘ayn','غ':'ghayn','ف':'faa','ق':'qaaf','ك':'kaaf','ل':'laam','م':'meem','ن':'noon','ه':'haa (ه)','و':'waw','ي':'yaa','ء':'hamzah'};
+function norm(s){return (s||'').replace(/[ؐ-ًؚ-ٰٟۖ-ۭـ]/g,'').replace(/[أإآٱ]/g,'ا').replace(/ى/g,'ي').replace(/ؤ/g,'و').replace(/ئ/g,'ي').replace(/ة/g,'ه').replace(/[^ء-ي\s]/g,'').replace(/\s+/g,' ').trim()}
+const skel=s=>s.replace(/[اء]/g,'');
+function lev(a,b){const m=a.length,n=b.length;if(!m)return n;if(!n)return m;let p=Array.from({length:n+1},(_,i)=>i);for(let i=1;i<=m;i++){const c=[i];for(let j=1;j<=n;j++)c[j]=Math.min(p[j]+1,c[j-1]+1,p[j-1]+(a[i-1]===b[j-1]?0:1));p=c}return p[n]}
+const ratio=(a,b)=>!a&&!b?1:1-lev(a,b)/Math.max(a.length,b.length);
+function sim(a,b){if(a===b)return 1;const r=ratio(a,b);const s1=skel(a),s2=skel(b);return Math.max(r,s1&&s2?ratio(s1,s2)*.95:0)}
+function diffNote(said,want){ // which letters changed
+  const a=[...said],b=[...want],m=a.length,n=b.length,D=Array.from({length:m+1},()=>Array(n+1).fill(0));
+  for(let i=0;i<=m;i++)D[i][0]=i;for(let j=0;j<=n;j++)D[0][j]=j;
+  for(let i=1;i<=m;i++)for(let j=1;j<=n;j++)D[i][j]=Math.min(D[i-1][j]+1,D[i][j-1]+1,D[i-1][j-1]+(a[i-1]===b[j-1]?0:1));
+  const out=[];let i=m,j=n;
+  while(i>0||j>0){if(i>0&&j>0&&a[i-1]===b[j-1]){i--;j--}else if(i>0&&j>0&&D[i][j]===D[i-1][j-1]+1){out.push(`you said ${LETTER[a[i-1]]||a[i-1]} where it should be ${LETTER[b[j-1]]||b[j-1]}`);i--;j--}else if(j>0&&D[i][j]===D[i][j-1]+1){out.push(`you left out the ${LETTER[b[j-1]]||b[j-1]}`);j--}else{out.push(`you added a ${LETTER[a[i-1]]||a[i-1]}`);i--}}
+  return out.reverse().slice(0,3);
+}
+
+/* ---------- Loading pages ---------- */
+let words=[],idx=0,pagesLoaded=[],curPage=0;
+async function getJSON(u,ms=20000){const ac=new AbortController();const tm=setTimeout(()=>ac.abort(),ms);let r;try{r=await fetch(u,{signal:ac.signal})}catch(e){throw new Error(e.name==='AbortError'?'Quran.com took too long to answer':'could not reach Quran.com')}finally{clearTimeout(tm)}if(!r.ok)throw new Error('Quran.com returned '+r.status);return r.json()}
+function splitTajweed(html){
+  html=html.replace(/<span class=end>[\s\S]*?<\/span>/g,'').trim();
+  return html.split(/ (?![^<]*>)/).filter(Boolean).map(part=>{
+    const rules=new Set();let out='',last=0;const re=/<tajweed class=["']?([a-z_-]+)["']?>([\s\S]*?)<\/tajweed>/g;let m;
+    while((m=re.exec(part))){out+=esc(part.slice(last,m.index).replace(/<[^>]*>/g,''));if(RULES[m[1]]||m[1]==='custom-alef-maksora'){if(RULES[m[1]])rules.add(m[1]);out+=`<span class="tj tj-${m[1]}">${esc(m[2].replace(/<[^>]*>/g,''))}</span>`}else out+=esc(m[2]);last=re.lastIndex}
+    out+=esc(part.slice(last).replace(/<[^>]*>/g,''));return {html:out,rules:[...rules]};
+  });
+}
+async function loadPage(p,{append=false}={}){
+  p=Math.max(1,Math.min(604,p|0));
+  const d=await getJSON(`${API}/verses/by_page/${p}?words=true&word_fields=text_uthmani,text_imlaei&fields=text_uthmani_tajweed,text_uthmani&per_page=50`);
+  if(!append){words=[];idx=0;$('pages').innerHTML='';pagesLoaded=[]}
+  const pw=[];let html='';
+  for(const v of d.verses){
+    const ws=(v.words||[]).filter(w=>w.char_type_name==='word');
+    const tj=v.text_uthmani_tajweed?splitTajweed(v.text_uthmani_tajweed):[];
+    const aligned=tj.length===ws.length;
+    ws.forEach((w,k)=>{
+      const i=words.length+pw.length;
+      const text=w.text_uthmani||w.text||'';
+      const entry={i,page:p,key:v.verse_key,pos:w.position,text,plain:norm(w.text_imlaei||text),plainU:norm(text),audio:w.audio_url?AUDIO+w.audio_url:'',html:aligned?tj[k].html:esc(text),rules:aligned?tj[k].rules:[],state:''};
+      pw.push(entry);html+=`<span class="w" id="w${i}" data-i="${i}">${entry.html}</span> `;
+    });
+    html+=`<span class="end">﴿${esc(v.verse_number)}﴾</span> `;
+  }
+  words.push(...pw);pagesLoaded.push(p);curPage=p;
+  const first=d.verses[0],lastV=d.verses[d.verses.length-1];
+  const sec=document.createElement('section');sec.className='page';
+  sec.innerHTML=`<div class="pghead"><span>Page ${p}</span><span>${esc(first.verse_key)} to ${esc(lastV.verse_key)}</span></div><div class="ayat">${html}</div>`;
+  $('pages').append(sec);
+  try{localStorage.setItem('tt_page',p)}catch(e){}
+  return pw;
+}
+async function openPage(p){
+  $('err').textContent='';
+  try{await loadPage(p);showReader();}catch(e){$('err').textContent='Could not load the page: '+e.message+'. Check your internet connection.'}
+}
+function showReader(){$('start').hidden=true;$('reader').hidden=false;$('dock').style.display='block';$('newpage').hidden=false;paint();}
+$('gopage').onclick=()=>openPage(+$('pgnum').value);
+$('gokey').onclick=async()=>{
+  const k=$('vkey').value.trim().replace(/\s/g,'');if(!/^\d{1,3}:\d{1,3}$/.test(k)){$('err').textContent='Type it like 2:255';return}
+  try{const d=await getJSON(`${API}/verses/by_key/${k}`);await openPage(d.verse.page_number);
+    const w=words.find(w=>w.key===k);if(w)setIdx(w.i);}catch(e){$('err').textContent='Could not find that verse.'}
+};
+$('newpage').onclick=()=>{stopListening();$('start').hidden=false;$('reader').hidden=true;$('dock').style.display='none';$('newpage').hidden=true;$('photo').value=''};
+$('pages').addEventListener('click',e=>{const w=e.target.closest('.w');if(w&&!correcting){setIdx(+w.dataset.i);resetTranscript()}});
+
+/* ---------- Reading the photo ---------- */
+let corpus=null;
+async function getCorpus(){
+  if(corpus)return corpus;
+  let d;try{d=await getJSON(`${API}/quran/verses/imlaei`)}catch(e){d=await getJSON(`${API}/quran/verses/uthmani`)}
+  const vs=d.verses.map(v=>{const t=Object.keys(v).find(k=>k.startsWith('text_'));return {key:v.verse_key,toks:norm(v[t]).split(' ').filter(x=>x.length>1)}});
+  const df=new Map();vs.forEach(v=>new Set(v.toks).forEach(t=>df.set(t,(df.get(t)||0)+1)));
+  return corpus={vs,df};
+}
+// Start the text reader in the background as soon as the app opens, so it is ready when the photo arrives
+let ocrWorker=null,ocrStage='';
+function warmOCR(){
+  if(ocrWorker||!window.Tesseract)return ocrWorker;
+  ocrWorker=Tesseract.createWorker('ara',1,{logger:m=>{ocrStage=m.status;if(onOcrLog)onOcrLog(m)}}).catch(e=>{ocrWorker=null;throw e});
+  return ocrWorker;
+}
+let onOcrLog=null;
+setTimeout(()=>{try{warmOCR();getCorpus().catch(()=>{corpus=null})}catch(e){}},300);
+async function shrink(file){ // phone photos are huge: scale down and make grey, which is far faster to read
+  const bmp=await createImageBitmap(file);const sc=Math.min(1,1400/Math.max(bmp.width,bmp.height));
+  const c=document.createElement('canvas');c.width=Math.round(bmp.width*sc);c.height=Math.round(bmp.height*sc);
+  const x=c.getContext('2d');x.filter='grayscale(1) contrast(1.4)';x.drawImage(bmp,0,0,c.width,c.height);return c;
+}
+const withTimeout=(p,ms,msg)=>Promise.race([p,new Promise((_,rej)=>setTimeout(()=>rej(new Error(msg)),ms))]);
+$('photo').onchange=async e=>{
+  const f=e.target.files[0];if(!f)return;
+  const bar=$('ocrbar'),msg=$('ocrmsg');bar.style.display='block';$('err').textContent='';
+  const setP=(p,t)=>{bar.firstElementChild.style.width=Math.round(p*100)+'%';msg.textContent=t};
+  onOcrLog=m=>{if(m.status==='recognizing text')setP(.3+m.progress*.55,'Reading the page… '+Math.round(m.progress*100)+'%');else if(/load|initializ/.test(m.status))setP(.15,'Getting the text reader ready (first time only)…')};
+  try{
+    if(!window.Tesseract)throw new Error('the text reader did not load. Check your internet connection');
+    setP(.05,'Preparing the photo…');
+    const img=await shrink(f);
+    const cp=getCorpus();
+    const w=await withTimeout(warmOCR(),60000,'the text reader took too long to start');
+    setP(.3,'Reading the page…');
+    const r=await withTimeout(w.recognize(img),60000,'reading the photo took too long');
+    setP(.88,'Finding the page in the Quran…');
+    const {vs,df}=await withTimeout(cp,30000,'Quran.com took too long to answer');
+    const toks=new Set(norm(r.data.text).split(' ').filter(x=>x.length>2));
+    const N=vs.length,sc=vs.map(v=>{let s=0;new Set(v.toks).forEach(t=>{if(toks.has(t))s+=Math.log(N/df.get(t))});return s});
+    let best=-1,bi=0;for(let i=0;i<N;i++){let s=0;for(let j=Math.max(0,i-3);j<=Math.min(N-1,i+3);j++)s+=sc[j];if(s>best){best=s;bi=i}}
+    if(best<6)throw new Error('could not recognise enough words. Try a sharper, well-lit photo of one page, or type the page number below');
+    let top=bi;for(let j=Math.max(0,bi-3);j<=Math.min(N-1,bi+3);j++)if(sc[j]>sc[top])top=j;
+    const d=await getJSON(`${API}/verses/by_key/${vs[top].key}`);
+    setP(1,`Found it: page ${d.verse.page_number} (around verse ${vs[top].key}). If that is wrong, type the page number below.`);
+    await openPage(d.verse.page_number);
+  }catch(err){$('err').textContent='Photo reading stopped: '+err.message+'. You can type the page number below instead.';bar.style.display='none';msg.textContent=''}
+  finally{onOcrLog=null}
+};
+
+/* ---------- Painting ---------- */
+function paint(){
+  for(const w of words){const el=$('w'+w.i);if(!el)continue;el.className='w'+(w.state==='done'?' done':'')+(w.bad?' bad':'')+(w.i===idx?' cur':'')}
+  const w=words[idx];
+  if(!w){$('next').textContent='Page finished.';return}
+  const rs=w.rules.map(r=>RULES[r].n.split(' (')[0]).join(', ');
+  $('next').innerHTML=`Next: <b>${w.html}</b>${rs?` <span class="note">· ${esc(rs)}</span>`:''}`;
+  const el=$('w'+idx);if(el){const r=el.getBoundingClientRect();if(r.top<60||r.bottom>innerHeight-140)el.scrollIntoView({block:'center',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'})}
+}
+function setIdx(i){idx=i;paint()}
+
+/* ---------- Audio level tracking (for madd / ghunnah length) ---------- */
+let actx,an,frames=[],meterTimer,noise=0.004;
+async function startMeter(){
+  if(an)return true;
+  try{const st=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}});
+    actx=new AudioContext();const src=actx.createMediaStreamSource(st);an=actx.createAnalyser();an.fftSize=1024;src.connect(an);
+    const td=new Float32Array(an.fftSize),fd=new Float32Array(an.frequencyBinCount);let prevC=0;
+    meterTimer=setInterval(()=>{an.getFloatTimeDomainData(td);an.getFloatFrequencyData(fd);
+      let s=0;for(const x of td)s+=x*x;const rms=Math.sqrt(s/td.length);
+      let num=0,den=0;for(let k=2;k<fd.length;k++){const p=10**(fd[k]/10);num+=k*p;den+=p}const c=den?num/den:0;
+      const voiced=rms>Math.max(noise*3,0.008);if(!voiced)noise=noise*.98+rms*.02;
+      const stable=voiced&&prevC&&Math.abs(c-prevC)/prevC<0.22;prevC=voiced?c:0;
+      frames.push({t:performance.now(),v:voiced,s:stable});if(frames.length>1500)frames.splice(0,500)},20);
+    return true}catch(e){return false}
+}
+function longestHold(t0,t1){ // longest steady voiced run in ms, allowing 60ms gaps
+  let best=0,start=null,gap=0,last=0;
+  for(const f of frames){if(f.t<t0||f.t>t1)continue;
+    if(f.s){if(start===null)start=f.t;gap=0;last=f.t;best=Math.max(best,last-start)}
+    else if(start!==null){gap+=20;if(gap>60){start=null;gap=0}}}
+  return best;
+}
+
+/* ---------- Speech recognition ---------- */
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+let rec=null,pauseRec=false,listening=false,correcting=false,consumed=0,lastAccept=0,repeatStart=0,heardInRepeat='';
+function resetTranscript(){consumed=0;if(rec&&listening){try{rec.abort()}catch(e){}}}
+function startRec(){
+  if(!SR){$('next').textContent='Speech recognition needs Chrome or Edge on a computer or Android.';return}
+  rec=new SR();rec.lang='ar-SA';rec.continuous=true;rec.interimResults=true;rec.maxAlternatives=3;consumed=0;
+  rec.onresult=onResult;
+  rec.onerror=e=>{if(e.error==='not-allowed'){listening=false;$('mic').classList.remove('on');$('mic').textContent='START';$('next').textContent='Microphone access was blocked. Allow it in the address bar and press start.'}};
+  rec.onend=()=>{if(listening&&!pauseRec){consumed=0;setTimeout(()=>{if(listening)try{startRec()}catch(e){}},120)}};
+  try{rec.start()}catch(e){}
+}
+function stopListening(){listening=false;$('mic').classList.remove('on');$('mic').textContent='START';try{rec&&rec.abort()}catch(e){}}
+$('mic').onclick=async()=>{
+  if(listening){stopListening();return}
+  listening=true;$('mic').classList.add('on');$('mic').textContent='STOP';
+  if($('strict').value!=='off')startMeter();
+  lastAccept=performance.now();startRec();
+};
+function onResult(ev){
+  let full='',isFinal=true;
+  for(let r=0;r<ev.results.length;r++){full+=' '+ev.results[r][0].transcript;if(r===ev.results.length-1)isFinal=ev.results[r].isFinal}
+  const toks=norm(full).split(' ').filter(Boolean);
+  if(correcting){heardInRepeat=toks.join(' ');$('stopheard').textContent='Heard: '+heardInRepeat;checkRepeat(toks,isFinal);return}
+  $('heard').textContent=toks.slice(-8).join(' ');
+  for(let i=consumed;i<toks.length;i++){
+    if(correcting)return;
+    const w=words[idx];if(!w)break;
+    const t=toks[i],stable=i<toks.length-1||isFinal,nx=toks[i+1];
+    const s=Math.max(sim(t,w.plain),sim(t,w.plainU));
+    if(s>=0.72){accept(i+1);continue}
+    // speech engine joined two words or split one
+    if(words[idx+1]&&Math.max(sim(t,w.plain+words[idx+1].plain),sim(t,w.plainU+words[idx+1].plainU))>=0.75){accept(i+1);if(correcting)return;accept(i+1);continue}
+    if(nx&&sim(t+nx,w.plain)>=0.75){accept(i+2);i++;continue}
+    if(!stable)break;
+    // restarting from an earlier word after a pause is fine
+    if(idx>0&&sim(t,words[idx-1].plain)>=0.8){consumed=i+1;continue}
+    // before the first word is matched, ignore anything said first (for example the isti'adhah)
+    if(!words.some(x=>x.state==='done')){consumed=i+1;continue}
+    if(t.length<2){consumed=i+1;continue}
+    // skipped a word?
+    if(words[idx+1]&&sim(t,words[idx+1].plain)>=0.8)return mistake({type:'skip',said:t});
+    return mistake({type:'word',said:t,score:s});
+  }
+}
+function accept(c){
+  const w=words[idx],now=performance.now();consumed=c;
+  if(!tajweedOk(w,lastAccept-700,now))return;
+  w.state='done';lastAccept=now;idx++;
+  if(idx>=words.length)nextPage();
+  paint();
+}
+function tajweedOk(w,t0,t1,inRepeat){
+  const mode=$('strict').value;if(mode==='off'||!an)return true;
+  const cnt=+$('count').value;
+  for(const r of w.rules){const R=RULES[r];if(R.check==='coach')continue;
+    const held=longestHold(t0,t1)/cnt;
+    if(held<R.min){
+      if(mode==='gentle'&&!inRepeat){toast(`Hold the ${R.n.split(' (')[0]} longer on that word (about ${held.toFixed(1)} counts heard).`);logMistake(w,`${R.n}: held about ${held.toFixed(1)} counts`);return true}
+      if(!inRepeat)mistake({type:'tajweed',rule:r,held});
+      return false}}
+  return true;
+}
+async function nextPage(){if(curPage<604&&!pagesLoaded.includes(curPage+1)){try{await loadPage(curPage+1,{append:true});paint()}catch(e){}}}
+
+/* ---------- Mistakes and the correction loop ---------- */
+function logMistake(w,what){const li=document.createElement('li');li.innerHTML=`<span class="ar">${w.html}</span> (${esc(w.key)}): ${esc(what)}`;$('log').append(li);$('logn').textContent=$('log').children.length}
+function toast(t){$('heard').textContent=t}
+let audioEl=new Audio();
+function playWord(){const w=words[idx];if(!w||!w.audio)return Promise.resolve();audioEl.src=w.audio;return audioEl.play().then(()=>new Promise(r=>{audioEl.onended=r;audioEl.onerror=r})).catch(()=>{})}
+function say(t){return new Promise(r=>{if(!window.speechSynthesis)return r();const u=new SpeechSynthesisUtterance(t);u.lang='en-US';u.rate=1;u.onend=r;u.onerror=r;speechSynthesis.cancel();speechSynthesis.speak(u);setTimeout(r,4000)})}
+async function mistake(m){
+  const w=words[idx];correcting=true;pauseRec=true;w.bad=true;paint();
+  try{rec&&rec.abort()}catch(e){}
+  let why='',rulesFor=w.rules;
+  if(m.type==='skip'){why='You skipped this word.';logMistake(w,'skipped')}
+  else if(m.type==='tajweed'){const R=RULES[m.rule];why=`You read the word, but the ${R.n} was too short. I heard about ${m.held.toFixed(1)} counts. ${R.how}`;rulesFor=[m.rule];logMistake(w,`${R.n}: held about ${m.held.toFixed(1)} counts`)}
+  else{const d=m.score>0.4?diffNote(m.said,w.plain):[];why=d.length?`You said «${m.said}». ${d.join('; ')}.`:`You said «${m.said}», which is a different word.`;
+    logMistake(w,`said «${m.said}»`)}
+  $('stopwhy').textContent=why;
+  $('stopword').innerHTML=w.html;
+  $('stoprules').innerHTML=rulesFor.map(r=>{const R=RULES[r];return `<div class="rule" style="border-color:${R.c}"><b>${esc(R.n)} · ${esc(R.ar)}</b>${esc(R.how)}</div>`}).join('');
+  $('stopheard').textContent='';$('stop').style.display='flex';
+  await say('Stop. Listen to the correct reading, then say it.');
+  await playWord();
+  beginRepeat();
+}
+function beginRepeat(){pauseRec=false;if(!listening)return;repeatStart=performance.now();consumed=0;startRec()}
+$('replay').onclick=async()=>{pauseRec=true;try{rec&&rec.abort()}catch(e){}await playWord();beginRepeat()};
+$('skip').onclick=()=>finishRepeat(false);
+function checkRepeat(toks,isFinal){
+  const w=words[idx];
+  const hit=toks.some(t=>Math.max(sim(t,w.plain),sim(t,w.plainU))>=0.7)||(toks.length>1&&sim(toks.join(''),w.plain)>=0.7);
+  if(!hit){if(isFinal&&toks.length){$('stopheard').textContent=`Heard «${toks.join(' ')}». Not yet. Try again.`}return}
+  if(!tajweedOk(w,repeatStart,performance.now(),true)){$('stopheard').textContent='The word is right, now hold the sound longer, as in the rule above.';return}
+  finishRepeat(true);
+}
+function finishRepeat(good){
+  const w=words[idx];correcting=false;pauseRec=false;$('stop').style.display='none';
+  w.state='done';if(good)toast('Well done. Carry on from the next word.');
+  idx++;lastAccept=performance.now();if(idx>=words.length)nextPage();paint();
+  try{rec&&rec.abort()}catch(e){}consumed=0;
+}
+
+/* ---------- Settings ---------- */
+$('count').oninput=e=>{$('countv').textContent=e.target.value;try{localStorage.setItem('tt_count',e.target.value)}catch(_){}};
+$('strict').onchange=e=>{try{localStorage.setItem('tt_strict',e.target.value)}catch(_){}if(e.target.value!=='off'&&listening)startMeter()};
+try{const c=localStorage.getItem('tt_count');if(c){$('count').value=c;$('countv').textContent=c}const s=localStorage.getItem('tt_strict');if(s)$('strict').value=s;const p=localStorage.getItem('tt_page');if(p)$('pgnum').value=p}catch(e){}
+// iPad and iPhone: the browser can't record sound for the length checks while speech recognition is running, so use words only
+const IOS=/iPad|iPhone|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+if(IOS&&!localStorage.getItem('tt_strict'))$('strict').value='off';
+if(!SR)$('err').textContent=IOS?'Listening needs Siri and Dictation turned on: Settings, then General, then Keyboard, then Enable Dictation.':'Listening needs Chrome, Edge or Safari. You can still view pages with tajweed colours here.';
+}
+</script>
+</body>
+</html>
