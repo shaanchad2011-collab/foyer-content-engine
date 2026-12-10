@@ -306,18 +306,23 @@ function longestHold(t0,t1){ // longest steady voiced run in ms, allowing 60ms g
 }
 
 /* ---------- Speech recognition ---------- */
+// The recogniser is started once and kept running, also during corrections: restarting it without a tap fails on iPad.
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
-let rec=null,pauseRec=false,listening=false,correcting=false,consumed=0,lastAccept=0,repeatStart=0,heardInRepeat='';
-function resetTranscript(){consumed=0;if(rec&&listening){try{rec.abort()}catch(e){}}}
+let rec=null,recActive=false,listening=false,correcting=false,muted=false,consumed=0,lastToks=0,repeatBase=0,lastAccept=0,repeatStart=0;
+function resetTranscript(){consumed=lastToks}
 function startRec(){
-  if(!SR){$('next').textContent='Speech recognition needs Chrome or Edge on a computer or Android.';return}
-  rec=new SR();rec.lang='ar-SA';rec.continuous=true;rec.interimResults=true;rec.maxAlternatives=3;consumed=0;
-  rec.onresult=onResult;
-  rec.onerror=e=>{if(e.error==='not-allowed'){listening=false;$('mic').classList.remove('on');$('mic').textContent='START';$('next').textContent='Microphone access was blocked. Allow it in the address bar and press start.'}};
-  rec.onend=()=>{if(listening&&!pauseRec){consumed=0;setTimeout(()=>{if(listening)try{startRec()}catch(e){}},120)}};
-  try{rec.start()}catch(e){}
+  if(!SR){$('next').textContent='Listening is not available in this browser.';return}
+  if(recActive)return;
+  const r=new SR();rec=r;r.lang='ar-SA';r.continuous=true;r.interimResults=true;r.maxAlternatives=1;
+  r.onstart=()=>{recActive=true};
+  r.onresult=e=>{if(r===rec)onResult(e)};
+  r.onerror=e=>{if(e.error==='not-allowed'||e.error==='service-not-allowed'){stopListening();$('next').textContent='Microphone access was blocked. Allow it for this site and press start.'}};
+  r.onend=()=>{if(r!==rec)return;recActive=false;consumed=0;lastToks=0;repeatBase=0;if(listening)setTimeout(()=>{if(listening&&!recActive)startRec()},150)};
+  try{r.start();recActive=true}catch(e){recActive=false}
 }
-function stopListening(){listening=false;$('mic').classList.remove('on');$('mic').textContent='START';try{rec&&rec.abort()}catch(e){}}
+// safety net: if the recogniser ever stops on its own, start it again
+setInterval(()=>{if(listening&&!recActive)startRec()},1500);
+function stopListening(){listening=false;$('mic').classList.remove('on');$('mic').textContent='START';const r=rec;rec=null;recActive=false;try{r&&r.abort()}catch(e){}}
 $('mic').onclick=async()=>{
   if(listening){stopListening();return}
   listening=true;$('mic').classList.add('on');$('mic').textContent='STOP';
@@ -327,8 +332,8 @@ $('mic').onclick=async()=>{
 function onResult(ev){
   let full='',isFinal=true;
   for(let r=0;r<ev.results.length;r++){full+=' '+ev.results[r][0].transcript;if(r===ev.results.length-1)isFinal=ev.results[r].isFinal}
-  const toks=norm(full).split(' ').filter(Boolean);
-  if(correcting){heardInRepeat=toks.join(' ');$('stopheard').textContent='Heard: '+heardInRepeat;checkRepeat(toks,isFinal);return}
+  const toks=norm(full).split(' ').filter(Boolean);lastToks=toks.length;
+  if(correcting){if(muted)return;const mine=toks.slice(repeatBase);if(mine.length)$('stopheard').textContent='Heard: '+mine.join(' ');checkRepeat(mine,isFinal);return}
   $('heard').textContent=toks.slice(-8).join(' ');
   for(let i=consumed;i<toks.length;i++){
     if(correcting)return;
@@ -377,8 +382,7 @@ let audioEl=new Audio();
 function playWord(){const w=words[idx];if(!w||!w.audio)return Promise.resolve();audioEl.src=w.audio;return audioEl.play().then(()=>new Promise(r=>{audioEl.onended=r;audioEl.onerror=r})).catch(()=>{})}
 function say(t){return new Promise(r=>{if(!window.speechSynthesis)return r();const u=new SpeechSynthesisUtterance(t);u.lang='en-US';u.rate=1;u.onend=r;u.onerror=r;speechSynthesis.cancel();speechSynthesis.speak(u);setTimeout(r,4000)})}
 async function mistake(m){
-  const w=words[idx];correcting=true;pauseRec=true;w.bad=true;paint();
-  try{rec&&rec.abort()}catch(e){}
+  const w=words[idx];correcting=true;muted=true;w.bad=true;paint();
   let why='',rulesFor=w.rules;
   if(m.type==='skip'){why='You skipped this word.';logMistake(w,'skipped')}
   else if(m.type==='tajweed'){const R=RULES[m.rule];why=`You read the word, but the ${R.n} was too short. I heard about ${m.held.toFixed(1)} counts. ${R.how}`;rulesFor=[m.rule];logMistake(w,`${R.n}: held about ${m.held.toFixed(1)} counts`)}
@@ -387,26 +391,31 @@ async function mistake(m){
   $('stopwhy').textContent=why;
   $('stopword').innerHTML=w.html;
   $('stoprules').innerHTML=rulesFor.map(r=>{const R=RULES[r];return `<div class="rule" style="border-color:${R.c}"><b>${esc(R.n)} · ${esc(R.ar)}</b>${esc(R.how)}</div>`}).join('');
-  $('stopheard').textContent='';$('stop').style.display='flex';
-  await say('Stop. Listen to the correct reading, then say it.');
+  $('stopheard').textContent='';$('stopask').textContent='Listen to the correct reading…';$('stop').style.display='flex';
+  await say('Stop. Listen, then say it.');
   await playWord();
   beginRepeat();
 }
-function beginRepeat(){pauseRec=false;if(!listening)return;repeatStart=performance.now();consumed=0;startRec()}
-$('replay').onclick=async()=>{pauseRec=true;try{rec&&rec.abort()}catch(e){}await playWord();beginRepeat()};
+function beginRepeat(){
+  // wait a moment so the reciter's voice is not taken as yours, then listen automatically
+  setTimeout(()=>{if(!correcting)return;repeatBase=lastToks;repeatStart=performance.now();muted=false;
+    $('stopask').textContent='Listening… say the word now. You will not move on until it is right.';if(listening&&!recActive)startRec()},600);
+}
+let replaying=false;
+$('replay').onclick=async()=>{if(replaying)return;replaying=true;muted=true;$('stopask').textContent='Listen to the correct reading…';await playWord();replaying=false;beginRepeat()};
 $('skip').onclick=()=>finishRepeat(false);
 function checkRepeat(toks,isFinal){
   const w=words[idx];
   const hit=toks.some(t=>Math.max(sim(t,w.plain),sim(t,w.plainU))>=0.7)||(toks.length>1&&sim(toks.join(''),w.plain)>=0.7);
-  if(!hit){if(isFinal&&toks.length){$('stopheard').textContent=`Heard «${toks.join(' ')}». Not yet. Try again.`}return}
-  if(!tajweedOk(w,repeatStart,performance.now(),true)){$('stopheard').textContent='The word is right, now hold the sound longer, as in the rule above.';return}
+  if(!hit){if(isFinal&&toks.length){$('stopheard').textContent=`Heard «${toks.join(' ')}». Not yet. Try again.`;repeatBase=lastToks}return}
+  if(!tajweedOk(w,repeatStart,performance.now(),true)){$('stopheard').textContent='The word is right, now hold the sound longer, as in the rule above.';repeatBase=lastToks;repeatStart=performance.now();return}
   finishRepeat(true);
 }
 function finishRepeat(good){
-  const w=words[idx];correcting=false;pauseRec=false;$('stop').style.display='none';
+  const w=words[idx];correcting=false;muted=false;$('stop').style.display='none';
   w.state='done';if(good)toast('Well done. Carry on from the next word.');
   idx++;lastAccept=performance.now();if(idx>=words.length)nextPage();paint();
-  try{rec&&rec.abort()}catch(e){}consumed=0;
+  consumed=lastToks; // carry on in the same listening session
 }
 
 /* ---------- Settings ---------- */
